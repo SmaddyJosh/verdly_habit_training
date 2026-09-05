@@ -39,7 +39,43 @@ def create_relapse_prediction_model(csv_path=None):
     if csv_path and os.path.exists(csv_path):
         print(f"Loading real data for Relapse Prediction Model from {csv_path}...")
         df = pd.read_csv(csv_path)
-        # TODO: Adjust column names to match your Kaggle dataset!
+        df['Date'] = pd.to_datetime(df['Date'])
+        df = df.sort_values('Date').reset_index(drop=True)
+        
+        streaks = []
+        ratios = []
+        responses = []
+        relapses = []
+        
+        current_streak = 0
+        total_success = 0
+        
+        for i, row in df.iterrows():
+            is_success = 1 if row['Workout_Duration_Min'] > 0 else 0
+            
+            # Record features based on state *prior* to today's outcome
+            streaks.append(current_streak)
+            ratio = (total_success / i) if i > 0 else 0
+            ratios.append(ratio)
+            # Simulate response time feature
+            responses.append(row['Screen_Time_Hours'] * 10) 
+            
+            # Target: Did they relapse today? (Fail after a streak of at least 3)
+            relapse = 1 if (current_streak >= 3 and is_success == 0) else 0
+            relapses.append(relapse)
+            
+            # Update state for next day
+            if is_success:
+                current_streak += 1
+                total_success += 1
+            else:
+                current_streak = 0
+                
+        df['currentStreakLength'] = streaks
+        df['completionRatio'] = ratios
+        df['responseTime'] = responses
+        df['didRelapse'] = relapses
+        
         X_train = df[['currentStreakLength', 'completionRatio', 'responseTime']].values.astype(np.float32)
         y_train = df['didRelapse'].values.astype(np.float32)
     else:
@@ -66,9 +102,12 @@ def create_addiction_prediction_model(csv_path=None):
     if csv_path and os.path.exists(csv_path):
         print(f"Loading real data for Addiction Prediction Model from {csv_path}...")
         df = pd.read_csv(csv_path)
-        # Using exact Kaggle columns from 'algozee' dataset
-        X_train = df[['daily_screen_time_hours']].values.astype(np.float32)
-        y_train = df['addicted_label'].values.astype(np.float32)
+        # Using Daily_Screen_Time_Hours as input
+        X_train = df[['Daily_Screen_Time_Hours']].values.astype(np.float32)
+        
+        # This dataset doesn't have an explicit 'addicted_label', so we generate a sensible one for training:
+        # If daily screen time > 5 hours, we treat it as high addiction (closer to 1.0)
+        y_train = np.where(X_train[:, 0] > 5.0, 0.8, 0.2).astype(np.float32)
     else:
         print("Generating synthetic data for Addiction Prediction Model...")
         # 1000 samples of screen time between 0 and 12 hours
@@ -112,14 +151,15 @@ if __name__ == "__main__":
     print("-" * 30)
     
     # 2. Relapse Prediction Model
+    
+    relapse_csv = "/home/josh/.cache/kagglehub/datasets/uthaya1995/90-day-habit-tracker-for-personal-growth/versions/1/90_day_habit_tracker.csv"
     relapse_model = create_relapse_prediction_model(csv_path=relapse_csv)
     export_to_tflite(relapse_model, os.path.join(assets_dir, "relapse_prediction_model.tflite"))
     
     print("-" * 30)
     
     # 3. Addiction Prediction Model
-    # Pointing exactly to the Kaggle notebook path you provided
-    addiction_csv = "/kaggle/input/datasets/algozee/smartphone-addiction-prediction-data/Smartphone_Usage_And_Addiction_Analysis_7500_Rows (1).csv"
+    addiction_csv = "../dataset/mobile_usage_behavioral_analysis.csv"
     addiction_model = create_addiction_prediction_model(csv_path=addiction_csv)
     
     # Export it (might export to Kaggle working directory depending on where you run this)

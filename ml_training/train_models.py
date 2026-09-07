@@ -12,9 +12,27 @@ def create_smart_nudge_model(csv_path=None):
     if csv_path and os.path.exists(csv_path):
         print(f"Loading real data for Smart Nudge Model from {csv_path}...")
         df = pd.read_csv(csv_path)
-        # TODO: Adjust column names to match your Kaggle dataset!
-        X_train = df[['timeOfDay', 'dayOfWeek', 'activityState', 'timeSinceLastCompletion']].values.astype(np.float32)
-        y_train = df['didEngage'].values.astype(np.float32)
+        
+        # Parse timestamp
+        df['timestamp'] = pd.to_datetime(df['timestamp'])
+        df = df.sort_values('timestamp')
+        
+        # 1. timeOfDay (Hour / 24.0)
+        time_of_day = (df['timestamp'].dt.hour / 24.0).astype(np.float32)
+        
+        # 2. dayOfWeek (Day / 7.0)
+        day_of_week = (df['timestamp'].dt.dayofweek / 7.0).astype(np.float32)
+        
+        # 3. activityState (using is_work_hours as proxy)
+        activity_state = df['is_work_hours'].astype(np.float32)
+        
+        # 4. timeSinceLastCompletion (hours since last notification)
+        time_since_last = (df['timestamp'].diff().dt.total_seconds() / 3600.0).fillna(0).astype(np.float32)
+        
+        X_train = np.column_stack((time_of_day, day_of_week, activity_state, time_since_last))
+        
+        # Target: didEngage (1 if user responded within 60 seconds)
+        y_train = np.where(df['response_time_sec'] < 60, 1.0, 0.0).astype(np.float32)
     else:
         print("Generating synthetic data for Smart Nudge Model...")
         X_train = np.random.rand(1000, 4).astype(np.float32)
@@ -140,8 +158,7 @@ def export_to_tflite(model, output_path):
 if __name__ == "__main__":
     assets_dir = "../app/src/main/assets"
     
-    # TIP: When you download a dataset, put it in this folder and change these paths!
-    nudge_csv = "nudge_dataset.csv"
+    nudge_csv = "/home/josh/.cache/kagglehub/datasets/prince7489/smartphone-notifications-dataset/versions/1/smartphone_notifications_productivity_dataset.csv"
     relapse_csv = "relapse_dataset.csv"
     
     # 1. Smart Nudge Model
